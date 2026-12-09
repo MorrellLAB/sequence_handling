@@ -190,6 +190,7 @@ _Last updated: March 2026. To be revised as the pipeline evolves._
 1. Eliminate redundancy
 2. No loss of new features
 3. Eliminate unnecessary elements
+4. Currently coverage mapping is weak. We should consider using Mosdepth or Megadepth. We have scripts for both.
 The config files should be prioritized in the following order:
 1. Config - contains new quality control routine 
 2. ~~deprecated/Config_vacmap - adds new read mapping routine~~ **[COMPLETED 8 Dec 2026]** Merged into Config; VACmap now integrated as alternative to minimap2.

@@ -1,5 +1,26 @@
 #!/bin/bash
 
+###############################################################################
+# DEPRECATION NOTICE
+# This file is deprecated as of 8 December 2026.
+#
+# REASON FOR DEPRECATION:
+# The unified 'sequence_handling' dispatcher now handles both short-read (fastp)
+# and long-read (minimap2/VACmap) workflows. This file (sequence_handling_fastp)
+# was the short-read-only dispatcher and is no longer needed.
+#
+# MIGRATION PATH:
+# 1. Replace: ./deprecated/fastp_dispatcher.sh <handler> /path/to/Config
+#    With:    ./sequence_handling <handler> /path/to/Config
+#
+# 2. The unified dispatcher maintains full backward compatibility with
+#    short-read workflows. Simply use 'sequence_handling' instead.
+#
+# ARCHIVED CODE:
+# This file is preserved for reference and git history. Use it only if you need
+# to understand the implementation of the fastp-only workflow.
+###############################################################################
+
 set -o pipefail
 
 function Usage() {

@@ -251,6 +251,56 @@ SPLIT=true
 VERBOSITY='all'
 
 ############################################
+##########  VACmap_Read_Mapping  ##########
+############################################
+
+#   Enable VACmap as an alternative to minimap2 for long-read mapping?
+#       If enabled and SEQ_PLATFORM is ONT or PACBIO, VACmap will be used instead of minimap2.
+#       VACmap is structural-variant-aware and recommended for SV detection in long-read data.
+#       Default: false (uses minimap2 for long reads)
+VACMAP_MODE_ENABLED=false
+
+#   Which queue are we submitting the job to? (Slurm)
+VACMAP_QUEUE="msismall"
+
+#   USE_SLURM: What are our sbatch settings for VACmap?
+#       Assembly mode (asm) is more memory intensive; recommended: --mem=30gb or higher.
+VACMAP_SBATCH="--nodes=1 --ntasks-per-node=16 --mem=30gb --tmp=4gb -t 24:00:00 --mail-type=ALL --mail-user=${EMAIL} -p ${VACMAP_QUEUE}"
+
+#   USE_PBS: What are our QSub settings for VACmap_Read_Mapping?
+VACMAP_QSUB="mem=30gb,nodes=1:ppn=16,walltime=24:00:00"
+
+#   Where is our list of long-read samples to map with VACmap?
+#       One file path per line (FASTA, FASTQ, BAM; gzipped ok).
+#       Typically the output list from the fastp trimming handler.
+VACMAP_SAMPLE_LIST=${FASTP_OUTDIR}/${FASTP_PROJECT_NAME}_trimmed_quality.txt
+
+#   VACmap alignment mode.
+#       If left blank, mode is auto-inferred from SEQ_PLATFORM:
+#           ONT or PACBIO   -> H  (high-error reads)
+#           PACBIO_HIFI     -> L  (low-error reads)
+#       Set explicitly to override:
+#           H   - high error-rate reads (PacBio CLR, Oxford Nanopore)
+#           L   - low error-rate reads (PacBio HiFi)
+#           S   - enhanced sensitivity for small variants (<100 bp)
+#           R   - fixed variation penalty for translocation detection
+#           asm - full-genome assembly alignment (also set VACMAP_WORKDIR)
+#   Known incompatibility: mode=asm requires VACMAP_WORKDIR to be set.
+VACMAP_MODE=
+
+#   k-mer size for VACmap indexing (default: 15; max: 28).
+#   For PacBio HiFi, -k 19 improves mapping speed with no accuracy loss.
+VACMAP_KMER=15
+
+#   Minimizer window size (default: 10).
+#   For PacBio HiFi, -w 10 combined with -k 19 is recommended.
+VACMAP_WINDOW=10
+
+#   Temporary working directory required only for assembly mode (VACMAP_MODE=asm).
+#   Leave blank for all other modes.
+VACMAP_WORKDIR=
+
+############################################
 ########## SAM_Processing ##########
 ############################################
 
