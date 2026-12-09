@@ -1,0 +1,13 @@
+# Add to the available handlers array
+AVAILABLE_HANDLERS=(
+    # Existing handlers...
+    "PacBio_HiFi_Mapping"
+)
+
+# Add to the handler switch case
+case ${HANDLER} in
+    # Existing handlers...
+    "PacBio_HiFi_Mapping")
+        PacBio_HiFi_Mapping "${PROJECT_DIR}" "${HANDLER}" "${CONFIG}"
+        ;;
+esac

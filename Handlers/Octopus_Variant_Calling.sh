@@ -8,7 +8,7 @@
 # OCTOPUS_BAM_LIST at). Two of the sample names in that list are
 # designated as the maternal and paternal samples via
 # maternal_sample/paternal_sample (OCTOPUS_MATERNAL_SAMPLE /
-# OCTOPUS_PATERNAL_SAMPLE in Config_fastp). Every other BAM in the
+# OCTOPUS_PATERNAL_SAMPLE in Config). Every other BAM in the
 # list is treated as a progeny and gets its own trio call against
 # those same two parent BAMs.
 #

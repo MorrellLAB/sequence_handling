@@ -1,14 +1,23 @@
 #!/bin/bash
 
-#   sequence_handling_vacmap: dispatcher for the VACmap long-read mapping workflow.
+#   DEPRECATED: vacmap_dispatcher.sh
+#
+#   This was a standalone VACmap dispatcher used before VACmap was integrated
+#   into the unified sequence_handling workflow.
+#
+#   MIGRATION: Use the unified sequence_handling dispatcher instead:
+#     ./sequence_handling 2.1 Config    (direct VACmap handler)
+#     ./sequence_handling 2 Config      (VACmap via Read_Mapping, if VACMAP_MODE_ENABLED=true)
+#
 #   VACmap is a structural-variation-aware aligner for ONT and PacBio reads.
 #   https://github.com/micahvista/VACmap
 #
-#   Usage:  ./sequence_handling_vacmap <handler> <config> [-t custom_array_indices]
+#   Original usage (for reference):
+#     ./vacmap_dispatcher.sh <handler> <config> [-t custom_array_indices]
 #
 #   Downstream of this handler, continue with the standard SAM_Processing,
 #   Coverage_Mapping, and long-read variant calling (Clair3 / GLnexus) steps
-#   in sequence_handling_fastp.
+#   in sequence_handling.
 
 set -o pipefail
 

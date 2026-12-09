@@ -1,0 +1,38 @@
+graph TD
+    A["1. Fastp/Fastplong<br/>Quality Control & Trimming"] --> B["2. Read_Mapping<br/>BWA-MEM / minimap2"]
+    B --> C["3. SAM_Processing<br/>Sort, deduplicate, index BAM"]
+    C --> D["4. Coverage_Mapping<br/>Generate coverage statistics"]
+
+    D --> E_START{"Variant Calling<br/>Path Selection"}
+
+    E_START -->|Short-read Illumina| E["5-12. GATK Path<br/>Haplotype_Caller +<br/>Genomics_DB_Import +<br/>Genotype_GVCFs +<br/>Create_HC_Subset/<br/>Variant_Recalibrator/<br/>Variant_Filtering"]
+    E_START -->|Long-read ONT/PacBio| F["13. Clair3_Variant_Calling<br/>Per-sample variant discovery<br/>Auto model selection"]
+    E_START -->|SNP-only lightweight| G["14. Bcftools_Mpileup<br/>SNP discovery only<br/>Minimal overhead"]
+    E_START -->|External side load| X["DeepVariant GVCFs<br/>especially UG100 reads"]
+
+    E --> H{Multi-sample<br/>study?}
+    F --> I{Multi-sample<br/>study?}
+    G --> I
+    X --> K
+
+    H -->|No, single sample| J["Optional:<br/>Variant_Filtering/<br/>Variant_Analysis"]
+    H -->|Yes| K["15. GLnexus_Joint_Calling<br/>Joint genotyping<br/>VCF/GVCF inputs"]
+    I -->|No, single sample| J
+    I -->|Yes| K
+
+    K --> U["Additional filtering may be needed<br/>for UG100 / DeepVariant side-loads"]
+    U --> L["Optional:<br/>Variant_Filtering/<br/>Variant_Analysis"]
+    J --> M["Final Outputs:<br/>Filtered VCF +<br/>Quality Metrics"]
+    L --> M
+
+    style A fill:#e1f5ff
+    style B fill:#e1f5ff
+    style C fill:#e1f5ff
+    style D fill:#e1f5ff
+    style E fill:#fff3e0
+    style F fill:#f3e5f5
+    style G fill:#e8f5e9
+    style X fill:#f0f4c3
+    style K fill:#fce4ec
+    style U fill:#ffe0b2
+    style M fill:#c8e6c9

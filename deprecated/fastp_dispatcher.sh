@@ -8,7 +8,7 @@ Usage:  $(basename $0) <handler> <config> [-t custom_array_indices]
 Where:  <handler> is one of:
             Recommended workflow (short-read with GATK):
                 1 | fastp (quality trimming and adapter removal)
-                2 | Read_Mapping (BWA mem for short reads)
+                2 | Read_Mapping (BWA mem for short reads OR VACmap for long reads)
                 3 | SAM_Processing (convert SAM to sorted BAM)
                 4 | Coverage_Mapping
                 5 | Haplotype_Caller
@@ -24,6 +24,8 @@ Where:  <handler> is one of:
                 14 | Bcftools_Mpileup_Variant_Calling (SNP-only lightweight alternative)
                 15 | GLnexus_Joint_Calling (joint variant calling for consolidating single-sample gVCFs)
                 16 | Octopus_Variant_Calling (short-read individual or population SNP/indel calling)
+            Long-read mapping alternatives:
+                2.1 | VACmap_Read_Mapping (structural-variant-aware aligner for ONT/PacBio CLR/HiFi)
             Other handlers:
                 17 | Quality_Trimming
                 18 | Realigner_Target_Creator
@@ -80,6 +82,29 @@ function resolve_minimap2_preset() {
 }
 
 export -f resolve_minimap2_preset
+
+function resolve_vacmap_mode() {
+    local seq_platform="$1"
+    local explicit_mode="${VACMAP_MODE:-}"
+
+    if [[ -n "${explicit_mode}" ]]; then
+        printf '%s\n' "${explicit_mode}"
+        return 0
+    fi
+
+    case "${seq_platform}" in
+        ONT)         printf 'H\n' ;;
+        PACBIO)      printf 'H\n' ;;
+        PACBIO_HIFI) printf 'L\n' ;;
+        *)
+            echo "[ERROR] Cannot infer VACmap mode from SEQ_PLATFORM='${seq_platform}'." \
+                 "Set VACMAP_MODE explicitly (H, L, S, R, or asm)." >&2
+            return 1
+            ;;
+    esac
+}
+
+export -f resolve_vacmap_mode
 
 #   Where is 'sequence_handling' located?
 #   Mod by Naoki
@@ -179,9 +204,83 @@ case "${ROUTINE}" in
             exit 1
         fi
         
-        # Use Long_Read_Mapping handler for ONT and PacBio reads
-        if [[ "${SEQ_PLATFORM}" == "ONT" || "${SEQ_PLATFORM}" == "PACBIO" ]]; then
-            echo "Using Long_Read_Mapping handler for ${SEQ_PLATFORM} reads..." >&2
+        # Check if user wants to use VACmap instead of minimap2 for long reads
+        VACMAP_MODE_ENABLED="${VACMAP_MODE_ENABLED:-false}"
+        
+        # Use VACmap_Read_Mapping handler if enabled
+        if [[ "${VACMAP_MODE_ENABLED}" == "true" && ("${SEQ_PLATFORM}" == "ONT" || "${SEQ_PLATFORM}" == "PACBIO" || "${SEQ_PLATFORM}" == "PACBIO_HIFI") ]]; then
+            echo "Using VACmap_Read_Mapping handler for ${SEQ_PLATFORM} reads..." >&2
+            source "${SEQUENCE_HANDLING}"/Handlers/VACmap_Read_Mapping.sh
+            checkDependencies VACmap_Read_Mapping_Dependencies[@]
+            if [[ "$?" -ne 0 ]]; then
+                echo "Missing dependencies for VACmap_Read_Mapping, exiting..." >&2
+                exit 1
+            fi
+
+            # Validate sample list
+            checkSamples "${VACMAP_SAMPLE_LIST}"
+            if [[ "$?" -ne 0 ]]; then exit 1; fi
+
+            # Resolve VACmap alignment mode
+            VMODE="$(resolve_vacmap_mode "${SEQ_PLATFORM}")" || exit 1
+
+            # Build sample array to determine job-array size
+            declare -a vacmap_sample_array
+            mapfile -t vacmap_sample_array < <(grep -E '\.(fastq|fastq\.gz|fasta|fasta\.gz|fa|fq|fa\.gz|fq\.gz|bam)$' "${VACMAP_SAMPLE_LIST}")
+            SINGLE_ARRAY_LIMIT=$[${#vacmap_sample_array[@]} - 1]
+            echo "Max array index is ${SINGLE_ARRAY_LIMIT}..." >&2
+
+            if [[ "$USE_PBS" == true ]] && [[ "$USE_SLURM" == true ]]; then
+                echo "USE_PBS and USE_SLURM are both set to true. Only one can be true, exiting..." >&2
+                exit 1
+            elif [[ "${USE_PBS}" == "true" ]]; then
+                echo "PBS is our workload manager/job scheduler."
+                if [[ -z ${CUSTOM_JOB_ARR+x} ]]; then
+                    job_array_index_range="0-${SINGLE_ARRAY_LIMIT}"
+                else
+                    job_array_index_range="${CUSTOM_JOB_ARR}"
+                fi
+                echo "source ${CONFIG} && source ${SEQUENCE_HANDLING}/Handlers/VACmap_Read_Mapping.sh && VACmap_Read_Mapping ${VACMAP_SAMPLE_LIST} ${VMODE} ${PROJECT} ${SEQ_PLATFORM} ${OUT_DIR} ${REF_GEN} ${THREADS} ${VACMAP_KMER:-15} ${VACMAP_WINDOW:-10} ${VACMAP_WORKDIR:-}" \
+                    | qsub -t "${job_array_index_range}" \
+                           -l "${VACMAP_QSUB}" \
+                           -e "${ERROR}" -o "${ERROR}" \
+                           -m abe -M "${EMAIL}" \
+                           -N "${PROJECT}_VACmap_Read_Mapping"
+            elif [[ "${USE_SLURM}" == "true" ]]; then
+                echo "Slurm is our workload manager/job scheduler."
+                if [[ -z ${CUSTOM_JOB_ARR+x} ]]; then
+                    job_array_index_range="0-${SINGLE_ARRAY_LIMIT}"
+                else
+                    job_array_index_range="${CUSTOM_JOB_ARR}"
+                fi
+                sbatch \
+                    --job-name="${PROJECT}_VACmap_Read_Mapping" \
+                    --array="${job_array_index_range}" \
+                    ${VACMAP_SBATCH} \
+                    -o "${ERROR}/${PROJECT}_VACmap_Read_Mapping.%A_%a.out" \
+                    -e "${ERROR}/${PROJECT}_VACmap_Read_Mapping.%A_%a.err" \
+                    "${SEQUENCE_HANDLING}/SlurmJobScripts/VACmap_Read_Mapping.job" \
+                    "${CONFIG}" "${SEQUENCE_HANDLING}"
+            else
+                # Local / non-scheduler execution
+                (source "${CONFIG}" \
+                    && source "${SEQUENCE_HANDLING}/Handlers/VACmap_Read_Mapping.sh" \
+                    && VACmap_Read_Mapping \
+                        "${VACMAP_SAMPLE_LIST}" \
+                        "${VMODE}" \
+                        "${PROJECT}" \
+                        "${SEQ_PLATFORM}" \
+                        "${OUT_DIR}" \
+                        "${REF_GEN}" \
+                        "${THREADS}" \
+                        "${VACMAP_KMER:-15}" \
+                        "${VACMAP_WINDOW:-10}" \
+                        "${VACMAP_WORKDIR:-}") \
+                > "${ERROR}/VACmap_Read_Mapping.log" 2>&1
+            fi
+        # Use Long_Read_Mapping handler (minimap2) for ONT and PacBio reads (default)
+        elif [[ "${SEQ_PLATFORM}" == "ONT" || "${SEQ_PLATFORM}" == "PACBIO" || "${SEQ_PLATFORM}" == "PACBIO_HIFI" ]]; then
+            echo "Using Long_Read_Mapping handler (minimap2) for ${SEQ_PLATFORM} reads..." >&2
             source "${SEQUENCE_HANDLING}"/Handlers/Long_Read_Mapping.sh
             checkDependencies Long_Read_Mapping_Dependencies[@]
             if [[ "$?" -ne 0 ]]; then 
@@ -310,6 +409,90 @@ case "${ROUTINE}" in
 	        (source ${CONFIG} && source ${SEQUENCE_HANDLING}/Handlers/Read_Mapping.sh && Read_Mapping ${TRIMMED_LIST} ${SINGLES_TRIMMED} ${FORWARD_TRIMMED} ${REVERSE_TRIMMED} ${MODE} ${PROJECT} ${SEQ_PLATFORM} ${OUT_DIR} ${REF_GEN}) > ${ERROR}/Read_Mapping.log 2>&1
 	    fi
         fi  # End of BWA mem (short read) conditional
+        ;;
+    2.1 | VACmap_Read_Mapping )
+        echo "`basename $0`: Mapping reads with VACmap..." >&2
+        
+        # Check sequencing platform
+        if [[ -z "${SEQ_PLATFORM}" ]]; then 
+            echo "Please specify the SEQ_PLATFORM in the config file" >&2
+            exit 1
+        fi
+        
+        if [[ ! ("${SEQ_PLATFORM}" == "ONT" || "${SEQ_PLATFORM}" == "PACBIO" || "${SEQ_PLATFORM}" == "PACBIO_HIFI") ]]; then
+            echo "VACmap_Read_Mapping is only compatible with long-read platforms: ONT, PACBIO, PACBIO_HIFI" >&2
+            echo "Provided SEQ_PLATFORM: ${SEQ_PLATFORM}" >&2
+            exit 1
+        fi
+
+        source "${SEQUENCE_HANDLING}"/Handlers/VACmap_Read_Mapping.sh
+        checkDependencies VACmap_Read_Mapping_Dependencies[@]
+        if [[ "$?" -ne 0 ]]; then
+            echo "Missing dependencies for VACmap_Read_Mapping, exiting..." >&2
+            exit 1
+        fi
+
+        # Validate sample list
+        checkSamples "${VACMAP_SAMPLE_LIST}"
+        if [[ "$?" -ne 0 ]]; then exit 1; fi
+
+        # Resolve VACmap alignment mode
+        VMODE="$(resolve_vacmap_mode "${SEQ_PLATFORM}")" || exit 1
+
+        # Build sample array to determine job-array size
+        declare -a vacmap_sample_array
+        mapfile -t vacmap_sample_array < <(grep -E '\.(fastq|fastq\.gz|fasta|fasta\.gz|fa|fq|fa\.gz|fq\.gz|bam)$' "${VACMAP_SAMPLE_LIST}")
+        SINGLE_ARRAY_LIMIT=$[${#vacmap_sample_array[@]} - 1]
+        echo "Max array index is ${SINGLE_ARRAY_LIMIT}..." >&2
+
+        if [[ "$USE_PBS" == true ]] && [[ "$USE_SLURM" == true ]]; then
+            echo "USE_PBS and USE_SLURM are both set to true. Only one can be true, exiting..." >&2
+            exit 1
+        elif [[ "${USE_PBS}" == "true" ]]; then
+            echo "PBS is our workload manager/job scheduler."
+            if [[ -z ${CUSTOM_JOB_ARR+x} ]]; then
+                job_array_index_range="0-${SINGLE_ARRAY_LIMIT}"
+            else
+                job_array_index_range="${CUSTOM_JOB_ARR}"
+            fi
+            echo "source ${CONFIG} && source ${SEQUENCE_HANDLING}/Handlers/VACmap_Read_Mapping.sh && VACmap_Read_Mapping ${VACMAP_SAMPLE_LIST} ${VMODE} ${PROJECT} ${SEQ_PLATFORM} ${OUT_DIR} ${REF_GEN} ${THREADS} ${VACMAP_KMER:-15} ${VACMAP_WINDOW:-10} ${VACMAP_WORKDIR:-}" \
+                | qsub -t "${job_array_index_range}" \
+                       -l "${VACMAP_QSUB}" \
+                       -e "${ERROR}" -o "${ERROR}" \
+                       -m abe -M "${EMAIL}" \
+                       -N "${PROJECT}_VACmap_Read_Mapping"
+        elif [[ "${USE_SLURM}" == "true" ]]; then
+            echo "Slurm is our workload manager/job scheduler."
+            if [[ -z ${CUSTOM_JOB_ARR+x} ]]; then
+                job_array_index_range="0-${SINGLE_ARRAY_LIMIT}"
+            else
+                job_array_index_range="${CUSTOM_JOB_ARR}"
+            fi
+            sbatch \
+                --job-name="${PROJECT}_VACmap_Read_Mapping" \
+                --array="${job_array_index_range}" \
+                ${VACMAP_SBATCH} \
+                -o "${ERROR}/${PROJECT}_VACmap_Read_Mapping.%A_%a.out" \
+                -e "${ERROR}/${PROJECT}_VACmap_Read_Mapping.%A_%a.err" \
+                "${SEQUENCE_HANDLING}/SlurmJobScripts/VACmap_Read_Mapping.job" \
+                "${CONFIG}" "${SEQUENCE_HANDLING}"
+        else
+            # Local / non-scheduler execution
+            (source "${CONFIG}" \
+                && source "${SEQUENCE_HANDLING}/Handlers/VACmap_Read_Mapping.sh" \
+                && VACmap_Read_Mapping \
+                    "${VACMAP_SAMPLE_LIST}" \
+                    "${VMODE}" \
+                    "${PROJECT}" \
+                    "${SEQ_PLATFORM}" \
+                    "${OUT_DIR}" \
+                    "${REF_GEN}" \
+                    "${THREADS}" \
+                    "${VACMAP_KMER:-15}" \
+                    "${VACMAP_WINDOW:-10}" \
+                    "${VACMAP_WORKDIR:-}") \
+            > "${ERROR}/VACmap_Read_Mapping.log" 2>&1
+        fi
         ;;
     3 | SAM_Processing )
         if [[ "${SEQ_PLATFORM}" == "ONT" || "${SEQ_PLATFORM}" == "PACBIO" ]]; then

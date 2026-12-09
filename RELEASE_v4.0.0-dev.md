@@ -80,10 +80,10 @@ Cleaned up and reorganized the workflow:
 
 The following config files were updated to use GATK 4.6:
 
-- `Config_fastp`
+- `Config`
   - `GATK_JAR=/panfs/jay/groups/9/morrellp/public/Software/gatk-4.6.0.0/gatk`
   - `module load gatk/4.6.0`
-- `deprecated/Config_fastp_test`
+- `deprecated/Config_test`
   - `GATK_JAR=/panfs/jay/groups/9/morrellp/public/Software/gatk-4.6.0.0/gatk`
   - `module load gatk/4.6.0`
 

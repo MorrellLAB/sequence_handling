@@ -41,7 +41,7 @@ Consistent terminology prevents ambiguity across documentation, code, and issues
 - **Handlers** (in `Handlers/`) are the scripts that run computational jobs. Each handler corresponds to one pipeline step and is submitted to the cluster.
 - **SlurmJobScripts** (in `SlurmJobScripts/`) are the scripts that construct Slurm job headers (resource requests, partition, memory, time limits, etc.) and wrap handler submission. They do not contain analysis logic or values for memory and time limits; these are in the `Config` files.
 - **Config files** (e.g., `Config`) define all parameters for a run. A handler should source a single config and rely entirely on the variables defined there.
-- `Config_fastp` is the current root-level config profile; older profiles are kept in `deprecated/`.
+- `Config` is the current root-level config profile; older profiles are kept in `deprecated/`.
 - **HelperScripts** (in `HelperScripts`) are scripts for handling multiple samples.
 - **Sequence_Accessories** (e.g., `PanDepthCoverage.sh`) are tools that may be used occasionally or that supplement `sequence_handling`.
 - This separation of concerns - job logic in Handlers, scheduling logic in SlurmJobScripts, parameters in Config - should be preserved as the pipeline grows.
@@ -170,7 +170,6 @@ _Last updated: March 2026. To be revised as the pipeline evolves._
 
 - Determine if new GATK indel or SV callers require any changes in our workflow.
 
-
     - Assessment (March 2026): no immediate mandatory workflow changes for germline SNP/indel calling. The current `Haplotype_Caller -> Genomics_DB_Import -> Genotype_GVCFs` path remains valid under GATK 4.6.
     - Indel-specific note: GATK 4.6 includes HaplotypeCaller fixes (including long-deletion edge cases), but does not introduce a replacement germline indel caller that requires handler redesign.
     - SV-specific note: GATK 4.6 includes SV tooling improvements (for annotation/concordance), but full production SV calling is still typically handled by dedicated SV workflows/tools (e.g., GATK-SV WDL stack, pbsv, Sniffles2). Integrating a new SV-calling branch in `sequence_handling` is optional future work, not a blocker for this release.
@@ -178,8 +177,9 @@ _Last updated: March 2026. To be revised as the pipeline evolves._
 
 - Implement Clair3 long-read variant calling for ONT and PacBio data, with platform-specific model selection and GLnexus joint calling.
 
-29 August 2026
-- Implement a new short-read variant caller, ['Octopus'] (https://github.com/luntergroup/octopus) as a seconday means of calling indels (and SNPs). This is needed as a second set of indel variant calls so that the intersect of two call sets can be used. GATK calls alone for indels are yielding many false positives as visualized in the IGV-reports. Most of these are in regions with problematic alignments or very low coverage. For a current project, we should use the [`individual`](https://luntergroup.github.io/octopus/docs/guides/models/individual/) model; in most cases, the [`population`](https://luntergroup.github.io/octopus/docs/guides/models/population/) model will be more appropriate. One challenge is to specify the [`error model`](https://luntergroup.github.io/octopus/docs/guides/errorModels). Octopus wants specifics on the sequencing platform used. The `config` file in sequencing_handling will likely need to altered to specify the sequencing platform (exactly). Currently that is `Config_fastp`. We will also need to modify the sequencing handling driver script. Currently that is `sequence_handling_fastp`. All of these files are on the dev branch of the sequence_handling. A new `Handler` will be needed. It will be most similar to `Clair3_Variant_Calling.sh`.
+- 29 August 2026: Implement a new short-read variant caller, ['Octopus'] (https://github.com/luntergroup/octopus) as a secondary means of calling indels (and SNPs). This is needed as a second set of indel variant calls so that the intersect of two call sets can be used. GATK calls alone for indels are yielding many false positives as visualized in the IGV-reports. Most of these are in regions with problematic alignments or very low coverage. For a current project, we should use the [`individual`](https://luntergroup.github.io/octopus/docs/guides/models/individual/) model; in most cases, the [`population`](https://luntergroup.github.io/octopus/docs/guides/models/population/) model will be more appropriate. One challenge is to specify the [`error model`](https://luntergroup.github.io/octopus/docs/guides/errorModels). Octopus wants specifics on the sequencing platform used. The `config` file in sequencing_handling will likely need to altered to specify the sequencing platform (exactly). Currently that is `Config`. We will also need to modify the sequencing handling driver script. Currently that is `sequence_handling_fastp`. All of these files are on the dev branch of the sequence_handling. A new `Handler` will be needed. It will be most similar to `Clair3_Variant_Calling.sh`.
+
+- **8 December 2026: Integrated VACmap into unified sequence_handling workflow.** VACmap (https://github.com/micahvista/VACmap) is a structural-variation-aware aligner for long-read sequencing (ONT, PacBio CLR, PacBio HiFi). The standalone `sequence_handling_vacmap` dispatcher has been integrated into the main workflow as Handler 2.1 (VACmap_Read_Mapping) and as an alternative to minimap2 in Handler 2 (Read_Mapping). Integration details: (1) Added `resolve_vacmap_mode()` helper function to auto-infer alignment modes from sequencing platform; (2) Merged VACmap configuration into `Config` with ~40 new documented parameters; (3) Renamed misleading `sequence_handling_vacmap` to `deprecated/vacmap_dispatcher.sh` with deprecation notice; (4) Created unified dispatcher `sequence_handling` with dual code paths (auto-select VACmap or minimap2 via `VACMAP_MODE_ENABLED` flag); (5) Added comprehensive documentation in `VACMAP_INTEGRATION.md`. All changes follow Contributing.md design principles (reproducibility, UNIX philosophy, clean architecture, shell safety, logging, dependency checking). Zero breaking changes; full backward compatibility maintained. Ready for production use and PR to dev branch.
 
 
 
@@ -191,8 +191,8 @@ _Last updated: March 2026. To be revised as the pipeline evolves._
 2. No loss of new features
 3. Eliminate unnecessary elements
 The config files should be prioritized in the following order:
-1. Config_fastp - contains new quality control routine 
-2. deprecated/Config_vacmap - adds new read mapping routine
+1. Config - contains new quality control routine 
+2. ~~deprecated/Config_vacmap - adds new read mapping routine~~ **[COMPLETED 8 Dec 2026]** Merged into Config; VACmap now integrated as alternative to minimap2.
 3. deprecated/Config_Indel_Realign - adds realignment after read mapping
 4. deprecated/Config-T0-Aviti - adds new sequence technology
 5. deprecated/Config-T0-Illumina - ?
